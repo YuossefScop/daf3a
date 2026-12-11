@@ -5445,6 +5445,8 @@ const SEND_MAX_BYTES = 14 * 1024 * 1024;
    ميطولش. ٤ صفحات في الطلب الواحد حوالي ميجا، يعني ثواني مش دقايق. */
 const PDF_PART_PAGES = 4;
 const GEN_CONCURRENCY = 1;
+const GEN_PART_ATTEMPTS = 3;
+const GEN_PART_RETRY_GAP_MS = 1200;
 const FILE_TIMEOUT = 120000;
 
 /* الصيغ اللي الباك-إند بيقبلها للصور */
@@ -5809,7 +5811,8 @@ async function startGeneration() {
         const mm = Math.floor(totalSec / 60);
         const ss = totalSec % 60;
         const bits = ["خلصنا " + arNum(done) + " من " + arNum(units.length)];
-        if (inFlight > 0) bits.push(arNum(inFlight) + " شغالين دلوقتي");
+        if (inFlight === 1) bits.push("جزء شغال دلوقتي");
+        else if (inFlight > 1) bits.push(arNum(inFlight) + " شغالين دلوقتي");
         if (items.length) bits.push("وصل " + arNum(items.length) + " سؤال");
         const late = totalSec * 1000 >= 30000 ? " — بياخد وقت أطول من العادي…" : "";
         return bits.join(" · ") + " " + mm + ":" + (ss < 10 ? "0" + ss : String(ss)) + late;
@@ -5818,7 +5821,8 @@ async function startGeneration() {
       startGenTicker(progressLine);
 
       async function partWorker() {
-        while (!gen.cancelled && failedIndex < 0) {
+        /* لو وصلنا لأقصى عدد أسئلة، مش محتاجين نكمّل باقي الأجزاء */
+        while (!gen.cancelled && failedIndex < 0 && items.length < GENERATE_MAX) {
           const i = nextIndex++;
           if (i >= units.length) return;
 
@@ -5833,13 +5837,15 @@ async function startGeneration() {
             if (gen.cancelled) return;
 
             /* not_lecture بيرجع بالحكم على المحتوى، والملف الواحد بيرجع فيه مرة
-               ويرفض في مرة تانية، فبنجرب الجزء مرتين قبل ما نقول مش مقروء. */
-            while (attempt < 2) {
+               ويرفض في مرة تانية، فبنجرب الجزء 3 مرات (بفرصة قصيرة بينهم)
+               قبل ما نقول إنه مش مقروء. */
+            while (attempt < GEN_PART_ATTEMPTS) {
               attempt += 1;
               data = await requestFilePart("generate", unitPayload(unit, base64), gen, FILE_TIMEOUT);
               if (gen.cancelled) return;
               if (data && data.ok) break;
               if (!(data && data.error === "not_lecture")) break;
+              if (attempt < GEN_PART_ATTEMPTS) await wait(GEN_PART_RETRY_GAP_MS);
             }
           } catch (error) {
             if (!gen.cancelled && failedIndex < 0) {
@@ -5874,6 +5880,12 @@ async function startGeneration() {
           gen.progress.done = done;
           gen.progress.items = items.slice();
           saveGeneratedBank(lecture.id, items, sentFile);
+
+          /* الأسئلة اللي وصلت بتظهر على الشاشة على طول، مش في الآخر */
+          if (!gen.cancelled && state.screen === "lecture") {
+            refreshCurrentLecture();
+            renderLecture();
+          }
         }
       }
 
