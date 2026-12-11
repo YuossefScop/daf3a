@@ -5562,7 +5562,9 @@ function renderGenState() {
 
   if (hasQuestions) {
     if (gen.done) {
-      const note = gen.unreadable && gen.unreadable.length ? " " + unreadableNote(gen.unreadable) : "";
+      let note = "";
+      if (gen.unreadable && gen.unreadable.length) note += " " + unreadableNote(gen.unreadable);
+      if (gen.stopped) note += " وقفنا عند " + lecture.questions.length + " سؤال لأن جزء مش عارفين نكمله دلوقتي. جرّب «ولّد أسئلة» تاني بعد شوية.";
       showGenHint("جهزنا " + lecture.questions.length + " سؤال. اضغط «ابدأ التدريب»." + note);
     }
     else hideGenHint();
@@ -5768,6 +5770,7 @@ async function startGeneration() {
   gen.interrupted = false;
   gen.done = false;
   gen.unreadable = [];
+  gen.stopped = false;
   gen.lectureId = lecture.id;
 
   clearGenError();
@@ -5897,9 +5900,16 @@ async function startGeneration() {
       stopGenTicker();
 
       if (!gen.cancelled && failedIndex >= 0) {
-        if (items.length) $("lec-count").textContent = items.length + " سؤال";
-        failure = withPartsNote(genErrorText(failedData && failedData.error, failedData || {}), gen.progress);
-        gen.resume = { fileId: sentFile.id, total: units.length, done: done, items: items.slice() };
+        /* لو عندنا أسئلة بالفعل، مش هنعتبر الجزء اللي فشل كارثة: بنسلّم اللي وصل
+           ونقول للطالب إننا وقفنا عنده، ويقدر يجرّب يكمل تاني بعدين. */
+        if (items.length) {
+          $("lec-count").textContent = items.length + " سؤال";
+          gen.resume = { fileId: sentFile.id, total: units.length, done: done, items: items.slice() };
+          gen.stopped = true;
+        } else {
+          failure = withPartsNote(genErrorText(failedData && failedData.error, failedData || {}), gen.progress);
+          gen.resume = { fileId: sentFile.id, total: units.length, done: done, items: items.slice() };
+        }
       } else if (!gen.cancelled && unreadable.length && !items.length) {
         failure = "مش عارفين نقرا الملف ده، غالبًا كتابة بإيد أو سكان مش واضح. جرّب ملف فيه نص أو سكان أوضح.";
       } else if (!gen.cancelled && !items.length) {
