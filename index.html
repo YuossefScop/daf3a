@@ -335,6 +335,15 @@ h1{
   color:var(--bad);
 }
 
+/* شاشة التسجيل: اختيار السنة بيبان زي باقي الحقول */
+select.input{
+  /* السهم الأصلي بتاع الموبايل أوضح من أي سهم مرسوم */
+  text-overflow:ellipsis;
+}
+#profile{flex-wrap:wrap;}
+.profile-actions{display:flex;gap:8px;flex:0 0 auto;}
+.profile-actions .link-btn{padding:8px 11px;font-size:13.5px;}
+
 /* ============================================================
    شكل شاشة الدخول — الاتجاه المختار:
    خلفية خضرا دافية + نقط خفيفة + كارت طاير فوقها
@@ -1684,28 +1693,42 @@ body.is-entry .entry-card .signature-handle{
   <section class="screen" id="screen-entry" aria-labelledby="entry-title">
     <div class="card entry-card">
       <div>
-        <p class="eyebrow">أهلاً بيك</p>
+        <p class="eyebrow" id="entry-eyebrow">أهلاً بيك</p>
         <h1 class="brand" id="entry-title">Daf3a</h1>
         <p class="tagline">Quizzes from your lectures</p>
-        <p class="lead">اكتب اسمك، وكل اسم ليه نتيجته وأخطاؤه.</p>
+        <p class="lead" id="entry-lead">اكتب اسمك وكليةك والسنة، والباقي علينا.</p>
       </div>
 
       <form class="entry-form" id="entry-form" novalidate>
         <label class="field">
           <span class="field-label">الاسم</span>
           <input class="input" id="entry-name" name="name" type="text" maxlength="24"
-                 autocomplete="given-name" enterkeyhint="done" placeholder="اسمك الأول">
+                 autocomplete="name" enterkeyhint="next" placeholder="اسمك">
         </label>
 
         <label class="field">
-          <span class="field-label">الفرقة أو الكلية <span class="field-optional">(اختياري)</span></span>
-          <input class="input" id="entry-group" name="group" type="text" maxlength="32"
-                 placeholder="مثلاً: تانية">
+          <span class="field-label">الكلية</span>
+          <input class="input" id="entry-college" name="college" type="text" maxlength="40"
+                 autocomplete="organization" enterkeyhint="next" placeholder="مثلاً: هندسة">
+        </label>
+
+        <label class="field">
+          <span class="field-label">السنة الدراسية</span>
+          <select class="input" id="entry-year" name="year">
+            <option value="">اختار السنة</option>
+            <option value="أولى">أولى</option>
+            <option value="تانية">تانية</option>
+            <option value="تالتة">تالتة</option>
+            <option value="رابعة">رابعة</option>
+            <option value="خامسة">خامسة</option>
+            <option value="دراسات عليا">دراسات عليا</option>
+          </select>
         </label>
 
         <p class="field-error" id="entry-error" hidden>اكتب اسمك الأول.</p>
 
         <button class="btn btn-primary" id="btn-enter" type="submit">يلا ندخل</button>
+        <button class="btn btn-ghost" id="entry-cancel" type="button" hidden>رجوع من غير تعديل</button>
       </form>
 
       <div class="signature">
@@ -1734,7 +1757,10 @@ body.is-entry .entry-card .signature-handle{
             <p class="profile-group" id="profile-group" hidden></p>
           </div>
         </div>
-        <button class="link-btn" id="btn-switch" type="button">بدّل المستخدم</button>
+        <div class="profile-actions">
+          <button class="link-btn" id="btn-edit-profile" type="button">بياناتك</button>
+          <button class="link-btn" id="btn-switch" type="button">بدّل المستخدم</button>
+        </div>
       </div>
     </div>
 
@@ -2173,7 +2199,9 @@ const STORE_KEYS = {
   best: "fdmQuiz.best.v1",
   wrong: "fdmQuiz.wrong.v1",
   gen: "fdmQuiz.genbank.v1",
-  hidden: "fdmQuiz.hidden.v1"
+  hidden: "fdmQuiz.hidden.v1",
+  registered: "fdmQuiz.registered.v1",
+  registerQueue: "fdmQuiz.register.queue.v1"
 };
 
 /* ============================================================================
@@ -2195,6 +2223,8 @@ function currentUser() {
   return {
     name: saved.name.trim(),
     group: typeof saved.group === "string" ? saved.group.trim() : "",
+    college: typeof saved.college === "string" ? saved.college.trim() : "",
+    year: typeof saved.year === "string" ? saved.year.trim() : "",
     key: saved.key || userKeyOf(saved.name)
   };
 }
@@ -2466,8 +2496,12 @@ function renderLibrary() {
     $("profile-name").textContent = user.name;
     $("profile-initial").textContent = Array.from(user.name)[0] || "؟";
     const groupEl = $("profile-group");
-    groupEl.textContent = user.group;
-    groupEl.hidden = !user.group;
+    const bits = [];
+    if (user.college) bits.push(user.college);
+    if (user.year) bits.push(user.year);
+    if (user.group) bits.push(user.group);
+    groupEl.textContent = bits.join(" · ");
+    groupEl.hidden = bits.length === 0;
   }
 
   const lectures = libraryLectures();
@@ -3678,34 +3712,132 @@ async function deleteCurrentLecture() {
    13) الأحداث والتشغيل
    ============================================================================ */
 /** حفظ المستخدم الحالي والانتقال للرئيسية. */
-function enterApp(rawName, rawGroup) {
+function enterApp(rawName, rawCollege, rawYear) {
   const name = String(rawName || "").trim().replace(/\s+/g, " ");
   if (!name) return false;
 
   const key = userKeyOf(name);
   migrateLegacyProgress(key);
 
-  // لو الاسم قديم والفرقة اتسابت فاضية، نرجّع الفرقة المحفوظة
+  // لو الاسم قديم والبيانات اتسابت فاضية، نرجّع المحفوظ
   const people = getPeople();
   const known = people[key];
-  const group = String(rawGroup || "").trim() || (known && known.group) || "";
-  people[key] = { name: name, group: group, lastSeen: Date.now() };
+  const college = String(rawCollege || "").trim() || (known && (known.college || known.group)) || "";
+  const year = String(rawYear || "").trim() || (known && known.year) || "";
+
+  people[key] = { name: name, college: college, year: year, lastSeen: Date.now() };
   writeStore(STORE_KEYS.people, people);
+
+  const previous = readStore(STORE_KEYS.user, null);
+  const samePerson = previous && previous.key === key;
 
   writeStore(STORE_KEYS.user, {
     name: name,
-    group: group,
+    college: college,
+    year: year,
+    group: "",
     key: key,
-    since: Date.now()
+    since: samePerson && previous.since ? previous.since : Date.now()
   });
 
   migrateUserProgress();
   pruneWrongHistory();
+  registerStudent(name, college, year);
   loadCustomLectures().then(function () {
     renderLibrary();
     goTo("home");
   });
   return true;
+}
+
+/* ============================================================================
+   13ب) تسجيل الطالب عند البروكسي
+   ----------------------------------------------------------------------------
+   التسجيل بيتحفظ على الجهاز أول حاجة، وبيتبعت في الخلفية. لو الشبكة أو
+   البروكسي واقعين، الطالب بيدخل عادي والطلب بيفضل في طابور وبيتبعت لوحده.
+   ============================================================================ */
+const REGISTER_TIMEOUT_MS = 12000;
+const REGISTER_MAX_TRIES = 6;
+
+function registerPayload(name, college, year) {
+  return {
+    mode: "register",
+    name: name,
+    college: college,
+    year: year,
+    ts: new Date().toISOString()
+  };
+}
+
+function registerQueue() {
+  const saved = readStore(STORE_KEYS.registerQueue, []);
+  return Array.isArray(saved) ? saved : [];
+}
+
+function queueRegister(payload) {
+  const queue = registerQueue().filter(function (item) {
+    return !(item && item.name === payload.name && item.college === payload.college && item.year === payload.year);
+  });
+  payload.tries = 0;
+  queue.push(payload);
+  writeStore(STORE_KEYS.registerQueue, queue.slice(-20));
+}
+
+function postRegister(payload) {
+  const controller = typeof AbortController === "function" ? new AbortController() : null;
+  const timer = controller ? window.setTimeout(function () { controller.abort(); }, REGISTER_TIMEOUT_MS) : null;
+
+  const options = {
+    method: "POST",
+    headers: { "Content-Type": "text/plain;charset=utf-8" },
+    body: JSON.stringify(payload)
+  };
+  if (controller) options.signal = controller.signal;
+
+  return fetch(AI_ENDPOINT, options)
+    .then(function (response) { return response.json().catch(function () { return {}; }); })
+    .finally(function () { if (timer) window.clearTimeout(timer); });
+}
+
+/** بيسجّل الطالب محليًا، وبيبعت في الخلفية. أي فشل بيروح الطابور وبس. */
+function registerStudent(name, college, year) {
+  const payload = registerPayload(name, college, year);
+
+  writeStore(STORE_KEYS.registered, { name: name, college: college, year: year, at: Date.now() });
+
+  postRegister(payload)
+    .then(function (result) {
+      if (result && result.ok) return;
+      queueRegister(payload);
+    })
+    .catch(function () { queueRegister(payload); });
+}
+
+/** بيعيد إرسال اللي فشل، من غير ما يعطّل حاجة ولا يزنّ على الشبكة. */
+let registerFlushBusy = false;
+function flushRegisters() {
+  if (registerFlushBusy) return;
+
+  const queue = registerQueue();
+  if (!queue.length) return;
+
+  const payload = queue[0];
+  if ((payload.tries || 0) >= REGISTER_MAX_TRIES) return;
+
+  registerFlushBusy = true;
+  payload.tries = (payload.tries || 0) + 1;
+  writeStore(STORE_KEYS.registerQueue, queue);
+
+  postRegister(payload)
+    .then(function (result) {
+      if (result && result.ok) {
+        writeStore(STORE_KEYS.registerQueue, registerQueue().filter(function (item) {
+          return !(item && item.name === payload.name && item.ts === payload.ts);
+        }));
+      }
+    })
+    .catch(function () {})
+    .finally(function () { registerFlushBusy = false; });
 }
 
 /**
@@ -3754,7 +3886,7 @@ function migrateLegacyProgress(key) {
   } catch (err) {}
 }
 
-/** شاشة الدخول: فاضية عشان يكتب الاسم من الأول. */
+/** شاشة الدخول: فاضية عشان يكتب بياناته من الأول. */
 function showEntry() {
   try {
     window.localStorage.removeItem(STORE_KEYS.user);
@@ -3766,8 +3898,30 @@ function showEntry() {
   state.index = 0;
   state.locked = false;
 
+  $("entry-eyebrow").textContent = "أهلاً بيك";
+  $("entry-lead").textContent = "اكتب اسمك وكليةك والسنة، والباقي علينا.";
+  $("btn-enter").textContent = "يلا ندخل";
+  $("entry-cancel").hidden = true;
+
   $("entry-form").reset();
   $("entry-error").hidden = true;
+  goTo("entry");
+}
+
+/** تعديل بياناتك من المكتبة، من غير ما تخرج من التطبيق. */
+function showProfileEdit() {
+  const user = currentUser();
+  if (!user) { showEntry(); return; }
+
+  $("entry-eyebrow").textContent = "بياناتك";
+  $("entry-lead").textContent = "لو حاجة اتغيرت، عدّلها من هنا.";
+  $("btn-enter").textContent = "حفظ";
+  $("entry-cancel").hidden = false;
+  $("entry-error").hidden = true;
+
+  $("entry-name").value = user.name;
+  $("entry-college").value = user.college || "";
+  $("entry-year").value = user.year || "";
   goTo("entry");
 }
 
@@ -5471,8 +5625,19 @@ function init() {
       $("entry-name").focus();
       return;
     }
-    enterApp(name, $("entry-group").value);
+    enterApp(name, $("entry-college").value, $("entry-year").value);
   });
+
+  $("btn-edit-profile").addEventListener("click", showProfileEdit);
+
+  $("entry-cancel").addEventListener("click", function () {
+    renderLibrary();
+    goTo("home");
+  });
+
+  window.addEventListener("online", flushRegisters);
+  window.setTimeout(flushRegisters, 20000);
+  window.setInterval(flushRegisters, 5 * 60 * 1000);
 
   $("btn-switch").addEventListener("click", showEntry);
 
