@@ -2771,7 +2771,7 @@ function renderQuestion() {
   $("q-topic").textContent = question.topic || "";
   $("q-topic").hidden = !question.topic;
   $("q-progress").style.width = Math.round(((state.index + 1) / total) * 100) + "%";
-  $("q-text").textContent = question.q;
+  $("q-text").textContent = plainMath(question.q);
 
   const box = $("q-options");
   box.textContent = "";
@@ -2788,7 +2788,7 @@ function renderQuestion() {
 
     const label = document.createElement("span");
     label.className = "option-label";
-    label.textContent = choice.label;
+    label.textContent = plainMath(choice.label);
 
     const mark = document.createElement("span");
     mark.className = "option-mark";
@@ -2850,10 +2850,10 @@ function answer(chosen) {
   feedback.className = "feedback " + (isRight ? "is-ok" : "is-bad");
 
   $("fb-head").textContent = isRight ? "صح، كده تمام" : "غلط";
-  $("fb-answer").textContent = "الإجابة الصحيحة: " + choiceLabel(question, correct);
+  $("fb-answer").textContent = "الإجابة الصحيحة: " + plainMath(choiceLabel(question, correct));
 
   const explain = $("fb-explain");
-  explain.textContent = question.explain || "";
+  explain.textContent = plainMath(question.explain || "");
   explain.hidden = !question.explain;
 
   if (isRight) forgetWrong(question.id);
@@ -2939,7 +2939,7 @@ async function askWhy() {
     }
 
     writeStore(whyKey(question.id), { text: text, at: Date.now() });
-    $("why-text").textContent = text;
+    $("why-text").textContent = plainMath(text);
     $("why-text").hidden = false;
     button.hidden = true;
   } catch (error) {
@@ -4154,6 +4154,96 @@ function toggleTheme() {
 }
 
 /* ============================================================================
+   معادلات الموديل: بيبعتها LaTeX جاهزة ($C_n(H_2O)_n$)، والطالب مش عايز
+   يشوف دولارات وباك-سلاش. بنحوّلها نص عادي يتقري على الموبايل.
+   ============================================================================ */
+const GREEK = {
+  alpha:"α", beta:"β", gamma:"γ", delta:"δ", Delta:"Δ", epsilon:"ε", zeta:"ζ", eta:"η",
+  theta:"θ", Theta:"Θ", iota:"ι", kappa:"κ", lambda:"λ", Lambda:"Λ", mu:"μ", nu:"ν",
+  xi:"ξ", pi:"π", Pi:"Π", rho:"ρ", sigma:"σ", Sigma:"Σ", tau:"τ", upsilon:"υ",
+  phi:"φ", Phi:"Φ", chi:"χ", psi:"ψ", omega:"ω", Omega:"Ω"
+};
+const SYMBOLS = {
+  times:"×", cdot:"·", div:"÷", pm:"±", mp:"∓", approx:"≈", neq:"≠", leq:"≤", le:"≤",
+  geq:"≥", ge:"≥", ll:"≪", gg:"≫", rightarrow:"→", to:"→", leftarrow:"←", leftrightarrow:"↔",
+  Rightarrow:"⇒", infty:"∞", partial:"∂", sum:"Σ", int:"∫", degree:"°", circ:"°",
+  percent:"%", propto:"∝", equiv:"≡", sim:"∼", prime:"′", ldots:"…", dots:"…", cdots:"…"
+};
+
+function takeBraced(src, i) {
+  // src[i] should be '{'
+  let depth = 0, out = "";
+  for (let j = i; j < src.length; j++) {
+    const ch = src[j];
+    if (ch === "{") { depth++; if (depth === 1) continue; }
+    else if (ch === "}") { depth--; if (depth === 0) return { body: out, end: j }; }
+    out += ch;
+  }
+  return { body: out, end: src.length - 1 };
+}
+
+function plainMath(input) {
+  let s = String(input == null ? "" : input);
+
+  // 0) لو الموديل بعت \n مكتوبة حرفيًا بدل سطر جديد
+  s = s.replace(/\\n/g, " ");
+
+  // 1) delimiters
+  s = s.replace(/\$\$?/g, "");
+  s = s.replace(/\\\[|\\\]/g, "");
+  s = s.replace(/\\\(|\\\)/g, "");
+
+  // 2) \frac{a}{b} -> a/b (nested handled in a loop)
+  for (let guard = 0; guard < 20 && s.indexOf("\\frac") !== -1; guard++) {
+    s = s.replace(/\\[dt]?frac\s*\{/g, function (m, off, whole) {
+      return "\\frac{";
+    });
+    const at = s.indexOf("\\frac");
+    if (at === -1) break;
+    let i = at + 5;
+    while (s[i] === " ") i++;
+    if (s[i] !== "{") { s = s.slice(0, at) + s.slice(at + 5); continue; }
+    const num = takeBraced(s, i);
+    let j = num.end + 1;
+    while (s[j] === " ") j++;
+    if (s[j] !== "{") { s = s.slice(0, at) + num.body + s.slice(j); continue; }
+    const den = takeBraced(s, j);
+    const simple = /^[A-Za-z0-9.+\-]+$/.test(num.body) && /^[A-Za-z0-9.+\-]+$/.test(den.body);
+    const replacement = simple ? num.body + "/" + den.body : "(" + num.body + ")/(" + den.body + ")";
+    s = s.slice(0, at) + replacement + s.slice(den.end + 1);
+  }
+
+  // 3) \sqrt{x}
+  s = s.replace(/\\sqrt\s*\{([^{}]*)\}/g, "√$1");
+
+  // 4) \text{...} / \mathrm{...} / \mathbf{...}
+  s = s.replace(/\\(?:text|mathrm|mathbf|mathit|operatorname)\s*\{([^{}]*)\}/g, "$1");
+
+  // 5) درجات و رموز مكتوبة بعد ^ قبل تفكيك الأسس
+  s = s.replace(/\^\s*\{?\\circ\}?/g, "°");
+  s = s.replace(/\^\s*\{?\\degree\}?/g, "°");
+
+  // 6) subscripts and superscripts: _{...} ^ {...} _x ^2
+  s = s.replace(/[_^]\s*\{([^{}]*)\}/g, "$1");
+  s = s.replace(/[_^]\s*([A-Za-z0-9+\-])/g, "$1");
+
+  // 6) named commands
+  s = s.replace(/\\([A-Za-z]+)/g, function (m, name) {
+    if (GREEK[name]) return GREEK[name];
+    if (SYMBOLS[name]) return SYMBOLS[name];
+    return name; // \mathrm etc leftovers: keep the word
+  });
+
+  // 7) escaped chars
+  s = s.replace(/\\([%&$#_{}])/g, "$1");
+
+  // 8) leftovers
+  s = s.replace(/[\\{}$]/g, "");
+
+  return s.replace(/[ \t]{2,}/g, " ").trim();
+}
+
+/* ============================================================================
    مشاركة المحاضرة: تصدير ملف صغير (أسئلة + إجابات + مواضيع + أهم النقاط)
    واستيراده على جهاز تاني من غير أي طلب توليد.
    ============================================================================ */
@@ -4497,7 +4587,7 @@ async function sendAsk() {
     const data = await askBackend(question);
     if (data.ok && typeof data.answer === "string" && data.answer.trim()) {
       $("ask-q-text").textContent = question;
-      $("ask-answer").textContent = data.answer.trim();
+      $("ask-answer").textContent = plainMath(data.answer.trim());
       $("ask-answer-card").hidden = false;
       $("ask-answer-card").scrollIntoView({ block: "start", behavior: "smooth" });
     } else {
@@ -5075,6 +5165,10 @@ function noteClean(line) {
     .trim();
 }
 
+function noteText(line) {
+  return plainMath(noteClean(line));
+}
+
 function noteIsHeading(raw, clean) {
   if (/^#{1,6}\s+/.test(raw)) return true;
   if (/^\*\*[^*]+\*\*:?$/.test(raw)) return true;
@@ -5177,7 +5271,7 @@ function buildNotes(text, title) {
     const raw = rawLine.trim();
     if (!raw) return;
 
-    const clean = noteClean(raw);
+    const clean = noteText(raw);
     if (!clean) return;
 
     if (noteIsHeading(raw, clean)) {
