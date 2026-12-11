@@ -1573,6 +1573,51 @@ html[data-theme="dark"] body.is-entry #btn-enter{
 .summary-parts[hidden]{display:none;}
 .summary-part-head{font-size:12px;font-weight:800;color:var(--accent);margin-bottom:4px;}
 .summary-part-text{font-size:15.5px;line-height:1.85;color:var(--ink);white-space:pre-wrap;overflow-wrap:anywhere;}
+
+/* «ليه؟» — شرح صغير تحت السؤال، مش بيزاحم «التالي» */
+.why{display:flex;flex-direction:column;align-items:flex-start;gap:8px;margin-top:12px;}
+.why[hidden]{display:none;}
+.why-btn{
+  min-height:38px;
+  padding:7px 16px;
+  border-radius:999px;
+  background:var(--accent-soft);
+  color:var(--accent);
+  font-size:13.5px;
+  font-weight:800;
+}
+.why-btn:active{background:var(--line);}
+.why-btn:disabled{opacity:.6;}
+.why-text{
+  margin:0;
+  padding:11px 13px;
+  border-radius:var(--r-md);
+  background:var(--accent-soft);
+  color:var(--ink);
+  font-size:14px;
+  line-height:1.75;
+}
+.why-text[hidden]{display:none;}
+.why-err{margin:0;font-size:13px;font-weight:700;color:var(--bad);}
+
+/* أهم النقاط في شكل نوتس: عنوان، مجموعات، ونقط قصيرة */
+.notes{display:flex;flex-direction:column;gap:14px;}
+.notes-title{font-size:16px;font-weight:800;line-height:1.45;color:var(--ink);margin:0;}
+.notes-group{display:flex;flex-direction:column;gap:8px;}
+.notes-head{font-size:12.5px;font-weight:800;color:var(--accent);margin:0;line-height:1.5;}
+.notes-list{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:9px;}
+.note-item{position:relative;padding-inline-start:18px;font-size:15px;line-height:1.7;color:var(--ink);overflow-wrap:anywhere;}
+.note-item::before{
+  content:"";
+  position:absolute;
+  inset-inline-start:2px;
+  top:11px;
+  width:6px;height:6px;
+  border-radius:50%;
+  background:var(--accent);
+  opacity:.5;
+}
+.note-term{color:var(--accent);font-weight:800;}
 .summary-note{margin-top:14px;}
 
 @media (max-width:379px){
@@ -2099,6 +2144,12 @@ html[data-theme="dark"] body.is-entry #btn-enter{
         <p class="feedback-head" id="fb-head"></p>
         <p class="feedback-answer" id="fb-answer"></p>
         <p class="feedback-explain" id="fb-explain"></p>
+
+        <div class="why" id="why" hidden>
+          <button class="why-btn" id="why-btn" type="button">ليه؟</button>
+          <p class="why-text" id="why-text" hidden></p>
+          <p class="why-err" id="why-err" hidden></p>
+        </div>
       </div>
     </div>
 
@@ -2737,6 +2788,8 @@ function renderQuestion() {
   feedback.hidden = true;
   feedback.className = "feedback";
 
+  resetWhy();
+
   const nextBtn = $("btn-next");
   nextBtn.disabled = true;
   nextBtn.textContent = state.index === total - 1 ? "شوف النتيجة" : "التالي";
@@ -2790,7 +2843,95 @@ function answer(chosen) {
   if (isRight) forgetWrong(question.id);
   else rememberWrong(question);
 
+  showWhyPanel(question);
+
   $("btn-next").disabled = false;
+}
+
+/* ============================================================================
+   7ب) «ليه؟» — شرح قصير من المحاضرة نفسها، بيتحفظ على الجهاز لكل سؤال
+   ============================================================================ */
+const WHY_KEY_BASE = "fdmQuiz.why.v1";
+
+function whyKey(questionId) {
+  return scopedKey(WHY_KEY_BASE, questionId);
+}
+
+function resetWhy() {
+  const box = $("why");
+  if (!box) return;
+
+  box.hidden = true;
+  $("why-text").hidden = true;
+  $("why-text").textContent = "";
+  $("why-err").hidden = true;
+  $("why-err").textContent = "";
+
+  const button = $("why-btn");
+  button.hidden = false;
+  button.disabled = false;
+  button.textContent = "ليه؟";
+}
+
+function showWhyPanel(question) {
+  const box = $("why");
+  if (!box || !question) return;
+
+  box.hidden = false;
+
+  const cached = readStore(whyKey(question.id), null);
+  if (cached && typeof cached.text === "string" && cached.text.trim()) {
+    $("why-text").textContent = cached.text.trim();
+    $("why-text").hidden = false;
+    $("why-btn").hidden = true;
+  }
+}
+
+function whyPrompt(question, chosen) {
+  const correct = correctChoice(question);
+  return [
+    "من محاضرة «" + (state.lecture ? state.lecture.title : "") + "»:",
+    "السؤال: " + question.q,
+    "إجابة الطالب: " + choiceLabel(question, chosen),
+    "الإجابة الصحيحة: " + choiceLabel(question, correct),
+    "اشرح في سطرين ليه الإجابة الصحيحة هي الصح، من كلام المحاضرة، من غير كلام عام."
+  ].join("\n");
+}
+
+async function askWhy() {
+  const question = state.queue[state.index];
+  if (!question) return;
+
+  const button = $("why-btn");
+  const answerRow = state.answers.filter(function (a) { return a.id === question.id; })[0];
+  const chosen = answerRow ? answerRow.chosen : correctChoice(question);
+
+  button.disabled = true;
+  button.textContent = "بيفكر…";
+  $("why-err").hidden = true;
+
+  try {
+    const data = await askBackend(whyPrompt(question, chosen));
+    const text = data && data.ok && typeof data.answer === "string" ? data.answer.trim() : "";
+
+    if (!text) {
+      button.disabled = false;
+      button.textContent = "ليه؟";
+      $("why-err").textContent = "مش قادرين نجيب الشرح دلوقتي. جرّب تاني.";
+      $("why-err").hidden = false;
+      return;
+    }
+
+    writeStore(whyKey(question.id), { text: text, at: Date.now() });
+    $("why-text").textContent = text;
+    $("why-text").hidden = false;
+    button.hidden = true;
+  } catch (error) {
+    button.disabled = false;
+    button.textContent = "ليه؟";
+    $("why-err").textContent = "مش قادرين نجيب الشرح دلوقتي. جرّب تاني.";
+    $("why-err").hidden = false;
+  }
 }
 
 function next() {
@@ -4542,6 +4683,24 @@ function requestFilePart(mode, payload, owner, timeoutMs) {
 }
 
 let waitTicker = null;
+let genTicker = null;
+
+/** عدّاد بيحدّث سطر الحالة بنفسه (بيستخدم لما أكتر من جزء يشتغلوا مع بعض) */
+function startGenTicker(builder) {
+  stopGenTicker();
+  const run = function () {
+    try { setGenStatus(builder()); } catch (error) {}
+  };
+  run();
+  genTicker = setInterval(run, 800);
+}
+
+function stopGenTicker() {
+  if (genTicker) {
+    clearInterval(genTicker);
+    genTicker = null;
+  }
+}
 
 /** عدّاد وقت صادق بدل نسبة وهمية: «بنستنى الرد… ٠:١٤» */
 function startWaitTicker(label, setter, slowText, slowAfterMs) {
@@ -4687,6 +4846,169 @@ function setSummaryBusy(busy) {
   button.classList.toggle("is-busy", busy);
 }
 
+/* ============================================================================
+   أهم النقاط كنوتس
+   ----------------------------------------------------------------------------
+   الموديل ممكن يرجع نص عادي، أو ماركداون، أو ليستة مرقّمة. كله بيتحوّل هنا
+   لنفس الشكل: عنوان صغير للمحاضرة، عناوين مجموعات، ونقط قصيرة الكلمة
+   المفتاحية فيها بتبان. مفيش أي تغيير مطلوب من البروكسي.
+   ============================================================================ */
+const NOTE_HEAD_MAX = 46;
+const NOTE_SENTENCE_MAX = 230;
+
+function summaryTitle() {
+  const lecture = state.lecture;
+  const title = lecture && typeof lecture.title === "string" ? lecture.title.trim() : "";
+  return title.length > 60 ? title.slice(0, 58).trim() + "…" : title;
+}
+
+function noteClean(line) {
+  return String(line || "")
+    .replace(/^#{1,6}\s*/, "")
+    .replace(/^[-*•–—]\s+/, "")
+    .replace(/^\d{1,3}[.)\-]\s*/, "")
+    .replace(/^\(?[٠-٩]{1,3}[)\-]\s*/, "")
+    .replace(/\*\*(.+?)\*\*/g, "$1")
+    .replace(/^\*(.+?)\*$/, "$1")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+function noteIsHeading(raw, clean) {
+  if (/^#{1,6}\s+/.test(raw)) return true;
+  if (/^\*\*[^*]+\*\*:?$/.test(raw)) return true;
+  if (clean.length && clean.length <= NOTE_HEAD_MAX && /[:：]$/.test(clean) && !/[.؟!]/.test(clean)) return true;
+  return false;
+}
+
+/** تقسيم الجملة لجمل قصيرة، عشان مفيش سطر يطول أكتر من سطرين */
+function noteSentences(text) {
+  const parts = [];
+  let rest = String(text || "").trim();
+
+  while (rest.length > NOTE_SENTENCE_MAX) {
+    const cut = rest.slice(0, NOTE_SENTENCE_MAX);
+    const at = Math.max(cut.lastIndexOf("،"), cut.lastIndexOf("؛"), cut.lastIndexOf(" "));
+    if (at < 40) break;
+
+    const tail = rest.slice(at + 1).trim();
+
+    /* لو اللي فاضل كلمتين، نكمّل في نفس النقطة بدل ما نعمل نقطة يتيمة */
+    if (tail.length < 30) break;
+
+    parts.push(rest.slice(0, at).trim());
+    rest = tail;
+  }
+  if (rest) parts.push(rest);
+
+  const out = [];
+  parts.forEach(function (chunk) {
+    const pieces = chunk.split(/(?<=[.!؟])\s+/);
+    pieces.forEach(function (piece) {
+      const clean = piece.trim();
+      if (clean) out.push(clean);
+    });
+  });
+  return out;
+}
+
+/** نقطة واحدة: الكلمة المفتاحية لو موجودة، والباقي شرح */
+function buildNoteItem(text) {
+  const li = document.createElement("li");
+  li.className = "note-item";
+
+  let term = "";
+  let rest = text;
+
+  const bold = text.match(/^\*\*(.+?)\*\*\s*[:：\-–—]?\s*(.*)$/);
+  const colon = text.match(/^([^:：]{2,42})[:：]\s*(.+)$/);
+  const dash = text.match(/^([^—–]{2,42})\s*[—–]\s*(.+)$/);
+
+  if (bold) { term = bold[1]; rest = bold[2]; }
+  else if (colon) { term = colon[1]; rest = colon[2]; }
+  else if (dash) { term = dash[1]; rest = dash[2]; }
+
+  term = String(term || "").trim();
+  rest = String(rest || "").replace(/\*\*/g, "").trim();
+
+  if (term) {
+    const strong = document.createElement("b");
+    strong.className = "note-term";
+    strong.textContent = term;
+    li.appendChild(strong);
+    if (rest) li.appendChild(document.createTextNode(" " + rest));
+  } else {
+    li.appendChild(document.createTextNode(rest));
+  }
+
+  return li;
+}
+
+function buildNotes(text, title) {
+  const wrap = document.createElement("div");
+  wrap.className = "notes";
+
+  if (title) {
+    const head = document.createElement("p");
+    head.className = "notes-title";
+    head.textContent = title;
+    wrap.appendChild(head);
+  }
+
+  let group = null;
+  let list = null;
+
+  function ensureList() {
+    if (!group) {
+      group = document.createElement("div");
+      group.className = "notes-group";
+      wrap.appendChild(group);
+    }
+    if (!list) {
+      list = document.createElement("ul");
+      list.className = "notes-list";
+      group.appendChild(list);
+    }
+    return list;
+  }
+
+  String(text || "").split("\n").forEach(function (rawLine) {
+    const raw = rawLine.trim();
+    if (!raw) return;
+
+    const clean = noteClean(raw);
+    if (!clean) return;
+
+    if (noteIsHeading(raw, clean)) {
+      group = document.createElement("div");
+      group.className = "notes-group";
+
+      const heading = document.createElement("p");
+      heading.className = "notes-head";
+      heading.textContent = clean.replace(/[:：]$/, "");
+      group.appendChild(heading);
+
+      wrap.appendChild(group);
+      list = null;
+      return;
+    }
+
+    const target = ensureList();
+    noteSentences(clean).forEach(function (sentence) {
+      target.appendChild(buildNoteItem(sentence));
+    });
+  });
+
+  if (!wrap.querySelector(".note-item")) {
+    const fallback = document.createElement("p");
+    fallback.className = "summary-part-text";
+    fallback.textContent = String(text || "").trim();
+    wrap.appendChild(fallback);
+  }
+
+  return wrap;
+}
+
 function renderSummaryParts() {
   const box = $("summary-parts");
   box.textContent = "";
@@ -4702,10 +5024,7 @@ function renderSummaryParts() {
       part.appendChild(head);
     }
 
-    const body = document.createElement("p");
-    body.className = "summary-part-text";
-    body.textContent = text;
-    part.appendChild(body);
+    part.appendChild(buildNotes(text, i === 0 ? summaryTitle() : ""));
 
     box.appendChild(part);
   });
@@ -5125,6 +5444,7 @@ const SEND_MAX_BYTES = 14 * 1024 * 1024;
 /* الملف اللي صور بيتقسّم صفحات صغيرة: أول أسئلة توصل بسرعة، والطلب الواحد
    ميطولش. ٤ صفحات في الطلب الواحد حوالي ميجا، يعني ثواني مش دقايق. */
 const PDF_PART_PAGES = 4;
+const GEN_CONCURRENCY = 1;
 const FILE_TIMEOUT = 120000;
 
 /* الصيغ اللي الباك-إند بيقبلها للصور */
@@ -5403,6 +5723,7 @@ function stopGeneration(fromBackground) {
   }
 
   stopWaitTicker();
+  stopGenTicker();
   setGenBusy(false);
   renderGenState();
 
@@ -5463,51 +5784,81 @@ async function startGeneration() {
         gen.progress.items = items.slice();
       }
 
-      for (let i = done; i < units.length; i++) {
-        if (gen.cancelled) break;
+      /* الأجزاء بتشتغل مع بعض (٣ في نفس الوقت): أول أسئلة بتوصل بسرعة،
+         والوقت الكلي بيقل، والسطر بيقول كام جزء خلص من كام. */
+      const startedAt = Date.now();
+      let nextIndex = done;
+      let inFlight = 0;
+      let failedIndex = -1;
+      let failedData = null;
 
-        const unit = units[i];
-        const label = units.length > 1
-          ? "الجزء " + arNum(i + 1) + " من " + arNum(units.length) + (unit.pages ? " — " + unit.pages : "")
-          : "";
+      function progressLine() {
+        const totalSec = Math.floor((Date.now() - startedAt) / 1000);
+        const mm = Math.floor(totalSec / 60);
+        const ss = totalSec % 60;
+        const bits = ["خلصنا " + arNum(done) + " من " + arNum(units.length)];
+        if (inFlight > 0) bits.push(arNum(inFlight) + " شغالين دلوقتي");
+        if (items.length) bits.push("وصل " + arNum(items.length) + " سؤال");
+        const late = totalSec * 1000 >= 30000 ? " — بياخد وقت أطول من العادي…" : "";
+        return bits.join(" · ") + " " + mm + ":" + (ss < 10 ? "0" + ss : String(ss)) + late;
+      }
 
-        const got = items.length ? " — وصل " + arNum(items.length) + " سؤال" : "";
-        setGenStatus((label ? label + "… بنبعت" : "بنبعت الملف…") + got);
-        const base64 = await unitBase64(unit);
+      startGenTicker(progressLine);
 
-        if (gen.cancelled) break;
+      async function partWorker() {
+        while (!gen.cancelled && failedIndex < 0) {
+          const i = nextIndex++;
+          if (i >= units.length) return;
 
-        startWaitTicker((label ? label + " — بنستنى الرد…" : "بنستنى الرد…") + got,
-          setGenStatus, "بياخد وقت أطول من العادي…", 25000);
-        const data = await requestFilePart("generate", unitPayload(unit, base64), gen, FILE_TIMEOUT);
-        stopWaitTicker();
+          const unit = units[i];
+          inFlight += 1;
 
-        if (gen.cancelled) break;
+          let data = null;
+          try {
+            const base64 = await unitBase64(unit);
+            if (gen.cancelled) return;
+            data = await requestFilePart("generate", unitPayload(unit, base64), gen, FILE_TIMEOUT);
+          } catch (error) {
+            if (!gen.cancelled && failedIndex < 0) {
+              failedIndex = i;
+              failedData = { error: "offline" };
+            }
+            return;
+          } finally {
+            inFlight -= 1;
+          }
 
-        if (!data.ok) {
-          if (items.length) $("lec-count").textContent = items.length + " سؤال";
-          failure = withPartsNote(genErrorText(data.error, data), gen.progress);
-          gen.resume = { fileId: sentFile.id, total: units.length, done: done, items: items.slice() };
-          break;
+          if (gen.cancelled) return;
+
+          if (!data || !data.ok) {
+            if (failedIndex < 0) {
+              failedIndex = i;
+              failedData = data || { error: "offline" };
+            }
+            return;
+          }
+
+          items = mergeQuestions(items, normalizeQuestions(data.questions));
+          done += 1;
+          gen.progress.done = done;
+          gen.progress.items = items.slice();
+          saveGeneratedBank(lecture.id, items, sentFile);
         }
+      }
 
-        items = mergeQuestions(items, normalizeQuestions(data.questions));
-        done = i + 1;
-        gen.progress.done = done;
-        gen.progress.items = items.slice();
+      const workers = [];
+      const parallel = Math.max(1, Math.min(GEN_CONCURRENCY, units.length - done));
+      for (let w = 0; w < parallel; w++) workers.push(partWorker());
+      await Promise.all(workers);
 
-        if (!items.length) {
-          failure = GENERATE_ERRORS.no_questions;
-          break;
-        }
+      stopGenTicker();
 
-        saveGeneratedBank(lecture.id, items, sentFile);
-
-        /* وقفة قصيرة عشان سطر «وصل كذا سؤال» يتشاف قبل الجزء اللي بعده */
-        if (i + 1 < units.length) {
-          setGenStatus(label + " خلص — وصل " + arNum(items.length) + " سؤال. بنكمل…");
-          await wait(450);
-        }
+      if (!gen.cancelled && failedIndex >= 0) {
+        if (items.length) $("lec-count").textContent = items.length + " سؤال";
+        failure = withPartsNote(genErrorText(failedData && failedData.error, failedData || {}), gen.progress);
+        gen.resume = { fileId: sentFile.id, total: units.length, done: done, items: items.slice() };
+      } else if (!gen.cancelled && !items.length) {
+        failure = GENERATE_ERRORS.no_questions;
       }
 
       if (!failure && !gen.cancelled) {
@@ -5809,6 +6160,7 @@ function init() {
   $("btn-edit-profile").addEventListener("click", showProfileEdit);
 
   $("btn-theme").addEventListener("click", toggleTheme);
+  $("why-btn").addEventListener("click", askWhy);
   applyTheme(storedTheme());
 
   $("entry-cancel").addEventListener("click", function () {
