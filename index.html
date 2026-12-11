@@ -2037,13 +2037,13 @@ html[data-theme="dark"] body.is-entry #btn-enter{
         <label class="field">
           <span class="field-label">اسم المحاضرة أو السكشن</span>
           <input class="input" id="add-name" type="text" maxlength="80" autocomplete="off"
-                 placeholder="مثلاً: محاضرة ١٣ - التسمم الغذائي">
+                 placeholder="مثلاً: محاضرة 13 - التسمم الغذائي">
         </label>
 
         <label class="field">
           <span class="field-label">وصف قصير <span class="field-optional">(اختياري)</span></span>
           <input class="input" id="add-sub" type="text" maxlength="80" autocomplete="off"
-                 placeholder="مثلاً: سكشن ٢ — ميكروبيولوجيا الأغذية">
+                 placeholder="مثلاً: سكشن 2 — ميكروبيولوجيا الأغذية">
         </label>
 
         <p class="field-error" id="add-error" hidden></p>
@@ -4219,7 +4219,13 @@ const summary = {
 };
 
 /** أرقام عربية للعناوين والعدّادات جوه الكارت */
+/* الأرقام اللي بتتقري بسرعة (عدّادات، وقت، أجزاء) لاتينية: أوضح على الموبايل.
+   الاستثناء الوحيد هو رقم الآية، لأنه بيتكتب بالأرقام العربية زي ما بيتقري. */
 function arNum(value) {
+  return String(value);
+}
+
+function ayahNum(value) {
   return String(value).replace(/[0-9]/g, function (d) {
     return "٠١٢٣٤٥٦٧٨٩".charAt(Number(d));
   });
@@ -4384,7 +4390,7 @@ function textActionsBlocked() {
 /** «٣٫٤ م.ب» */
 function formatMb(mb) {
   const rounded = Math.round((Number(mb) || 0) * 10) / 10;
-  const text = Number.isInteger(rounded) ? String(rounded) : String(rounded).replace(".", "٫");
+  const text = String(rounded);
   return arNum(text) + " م.ب";
 }
 
@@ -5766,7 +5772,7 @@ function showIntro() {
 
   const verse = pickIntroVerse();
   $("intro-verse").textContent = verse.text;
-  $("intro-ref").textContent = verse.name + ": " + arNum(verse.ayah);
+  $("intro-ref").textContent = verse.name + ": " + ayahNum(verse.ayah);
 
   intro.hidden = false;
   introTimer = window.setTimeout(hideIntro, INTRO_MS);
