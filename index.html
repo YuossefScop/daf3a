@@ -5,6 +5,15 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#f6f4ef">
 <meta name="theme-color" content="#0e1615" media="(prefers-color-scheme: dark)">
+<script>
+/* الوضع (فاتح/داكن) بيتقرا قبل أول رسم عشان مفيش وميض */
+(function () {
+  try {
+    var mode = localStorage.getItem("fdmQuiz.theme.v1");
+    if (mode === "dark" || mode === "light") document.documentElement.setAttribute("data-theme", mode);
+  } catch (e) {}
+})();
+</script>
 <title>Daf3a</title>
 <style>
 /* خط التوقيع — Great Vibes مضمّن في الملف نفسه (بدون نت) */
@@ -114,7 +123,7 @@
 
 /* وضع الليل — نفس اللوحة بدرجات مقلوبة، وبيتطبّق على كل الشاشات */
 @media (prefers-color-scheme: dark){
-  :root{
+html:not([data-theme]){
     --bg:#0e1615;
     --card:#16211f;
     --line:#263330;
@@ -134,6 +143,25 @@
     --shadow:0 1px 2px rgba(0,0,0,.5), 0 12px 30px rgba(0,0,0,.4);
   }
 }
+html[data-theme="dark"]{
+    --bg:#0e1615;
+    --card:#16211f;
+    --line:#263330;
+
+    --ink:#ecf1ef;
+    --ink-soft:#a2b0ac;
+
+    --accent:#34c3ae;
+    --accent-ink:#06231f;
+    --accent-soft:#12312c;
+
+    --ok:#4ade9b;
+    --ok-soft:#102e25;
+    --bad:#ff9a8f;
+    --bad-soft:#33191a;
+
+    --shadow:0 1px 2px rgba(0,0,0,.5), 0 12px 30px rgba(0,0,0,.4);
+  }
 
 /* ============================================================
    أساسيات
@@ -461,7 +489,7 @@ body.is-entry .entry-card .signature-handle{
 
 /* وضع الليل */
 @media (prefers-color-scheme: dark){
-  body.is-entry{
+html:not([data-theme]) body.is-entry{
     --entry-g1:#0c1417;
     --entry-g2:#0f1c1b;
     --entry-g3:#12211f;
@@ -472,11 +500,26 @@ body.is-entry .entry-card .signature-handle{
     --entry-blob:#12302f;
     --entry-shadow:0 2px 4px rgba(0,0,0,.4), 0 26px 60px rgba(0,0,0,.5);
   }
-  body.is-entry #btn-enter{
+html:not([data-theme]) body.is-entry #btn-enter{
     background:linear-gradient(180deg,#2dd4bf,#16a394);
     color:#062220;
   }
 }
+html[data-theme="dark"] body.is-entry{
+    --entry-g1:#0c1417;
+    --entry-g2:#0f1c1b;
+    --entry-g3:#12211f;
+    --entry-card:#141d22;
+    --entry-line:#26333b;
+    --entry-input:#101a1e;
+    --entry-dot:rgba(45,212,191,.13);
+    --entry-blob:#12302f;
+    --entry-shadow:0 2px 4px rgba(0,0,0,.4), 0 26px 60px rgba(0,0,0,.5);
+  }
+html[data-theme="dark"] body.is-entry #btn-enter{
+    background:linear-gradient(180deg,#2dd4bf,#16a394);
+    color:#062220;
+  }
 
 /* ============================================================
    شاشة السؤال (اسأل)
@@ -1758,6 +1801,7 @@ body.is-entry .entry-card .signature-handle{
           </div>
         </div>
         <div class="profile-actions">
+          <button class="link-btn" id="btn-theme" type="button" aria-label="بدّل الوضع">فاتح</button>
           <button class="link-btn" id="btn-edit-profile" type="button">بياناتك</button>
           <button class="link-btn" id="btn-switch" type="button">بدّل المستخدم</button>
         </div>
@@ -2490,6 +2534,7 @@ function renderLibrary() {
   state.askLecture = null;
 
   // التحية وصف الحساب
+  renderThemeButton();
   $("home-greeting").textContent = user ? "أهلاً يا " + user.name : "أهلاً";
   $("profile").hidden = !user;
   if (user) {
@@ -3908,6 +3953,49 @@ function showEntry() {
   goTo("entry");
 }
 
+/* ============================================================================
+   الوضع: فاتح أو داكن. الافتراضي بيتبع إعداد الموبايل، واختيار الطالب بيتحفظ
+   على الجهاز وبيتطبّق على كل الشاشات (والإنترو وشاشة التسجيل كمان).
+   ============================================================================ */
+const THEME_KEY = "fdmQuiz.theme.v1";
+
+function storedTheme() {
+  try {
+    const value = window.localStorage.getItem(THEME_KEY);
+    return value === "dark" || value === "light" ? value : "";
+  } catch (error) { return ""; }
+}
+
+function systemTheme() {
+  try {
+    return window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
+  } catch (error) { return "light"; }
+}
+
+function effectiveTheme() {
+  return storedTheme() || systemTheme();
+}
+
+function renderThemeButton() {
+  const button = $("btn-theme");
+  if (!button) return;
+  const mode = effectiveTheme();
+  button.textContent = mode === "dark" ? "داكن" : "فاتح";
+  button.title = "اضغط لتغيير الوضع";
+}
+
+function applyTheme(mode) {
+  if (mode === "dark" || mode === "light") document.documentElement.setAttribute("data-theme", mode);
+  else document.documentElement.removeAttribute("data-theme");
+  renderThemeButton();
+}
+
+function toggleTheme() {
+  const next = effectiveTheme() === "dark" ? "light" : "dark";
+  try { window.localStorage.setItem(THEME_KEY, next); } catch (error) {}
+  applyTheme(next);
+}
+
 /** تعديل بياناتك من المكتبة، من غير ما تخرج من التطبيق. */
 function showProfileEdit() {
   const user = currentUser();
@@ -4242,7 +4330,7 @@ function ensurePdfLib() {
   return pdfLibPromise;
 }
 
-async function splitPdfParts(file, maxBytes) {
+async function splitPdfParts(file, maxBytes, maxPages) {
   const PDFDocument = await ensurePdfLib();
   const bytes = await file.blob.arrayBuffer();
   const src = await PDFDocument.load(bytes, { ignoreEncryption: true });
@@ -4251,7 +4339,8 @@ async function splitPdfParts(file, maxBytes) {
 
   const target = Math.floor(maxBytes * SPLIT_TARGET_RATIO);
   const perPage = bytes.byteLength / total;
-  let span = Math.max(1, Math.min(total, Math.floor(target / Math.max(perPage, 1))));
+  const pageCap = Math.max(1, Number(maxPages) || total);
+  let span = Math.max(1, Math.min(total, pageCap, Math.floor(target / Math.max(perPage, 1))));
 
   const parts = [];
   let start = 0;
@@ -4357,12 +4446,13 @@ function withPartsNote(message, progress) {
 
 /** الملف الواحد بيتحوّل لأجزاء: ملف صغير = جزء واحد، وملف أكبر من الحد = صفحات مقسومة */
 async function fileUnits(file, pdfFile, setStatus, isCancelled) {
-  if (!pdfFile || fileSize(file) <= SEND_MAX_BYTES) {
-    return [{ blob: file.blob, pdf: !!pdfFile, mime: pdfFile ? "" : imageMime(file), pages: "" }];
+  if (!pdfFile) {
+    return [{ blob: file.blob, pdf: false, mime: imageMime(file), pages: "" }];
   }
 
+  /* كل PDF بيتقسّم صفحات، حتى لو حجمه صغير: الطلب الصغير بيرجع أسرع */
   setStatus("بنقسّم الملف…");
-  const parts = await splitPdfParts(file, SEND_MAX_BYTES);
+  const parts = await splitPdfParts(file, SEND_MAX_BYTES, PDF_PART_PAGES);
   if (isCancelled && isCancelled()) return [];
 
   return parts.map(function (part) {
@@ -4448,15 +4538,17 @@ function requestFilePart(mode, payload, owner, timeoutMs) {
 let waitTicker = null;
 
 /** عدّاد وقت صادق بدل نسبة وهمية: «بنستنى الرد… ٠:١٤» */
-function startWaitTicker(label, setter) {
+function startWaitTicker(label, setter, slowText, slowAfterMs) {
   stopWaitTicker();
   const started = Date.now();
+  const slowAt = Number(slowAfterMs) || 25000;
 
   function tick() {
     const total = Math.floor((Date.now() - started) / 1000);
     const mm = Math.floor(total / 60);
     const ss = total % 60;
-    setter(label + " " + arNum(mm + ":" + (ss < 10 ? "0" + ss : String(ss))));
+    const late = slowText && total * 1000 >= slowAt ? " " + slowText : "";
+    setter(label + " " + arNum(mm + ":" + (ss < 10 ? "0" + ss : String(ss))) + late);
   }
 
   tick();
@@ -4520,11 +4612,7 @@ async function refreshTextGate() {
   const pdf = pdfFileFor(state.files);
   if (pdf) {
     const size = fileSize(pdf);
-    if (size <= SEND_MAX_BYTES) {
-      setTextGate("pdf", "الملف (" + pdf.name + ") صور، فهنبعته زي ما هو.");
-      return;
-    }
-    setTextGate("pdf", "الملف كبير (" + formatSize(size) + ")، فهنقسّمه ونبعته على أجزاء.");
+    setTextGate("pdf", "الملف صور، فهنقسّمه أجزاء صغيرة ونولّد أسئلة جزء جزء.");
     return;
   }
 
@@ -4921,7 +5009,8 @@ async function startSummary() {
 
         if (summary.cancelled) break;
 
-        startWaitTicker(label ? label + " — بنستنى الرد…" : "بنستنى الرد…", setSummaryStatus);
+        startWaitTicker(label ? label + " — بنستنى الرد…" : "بنستنى الرد…", setSummaryStatus,
+          "بياخد وقت أطول من العادي…", 25000);
         const data = await requestFilePart("summary", unitPayload(unit, base64), summary, FILE_TIMEOUT);
         stopWaitTicker();
 
@@ -5027,7 +5116,10 @@ const GENERATE_MIN_TEXT = 120;
 /* الملف اللي مش فيه نص (سكان PDF أو صورة): بنبعت الملف نفسه base64.
    الحجم ده أكبر حجم نقدر نبعته، والطلب الواحد طويل فله وقت أطول. */
 const SEND_MAX_BYTES = 14 * 1024 * 1024;
-const FILE_TIMEOUT = 240000;
+/* الملف اللي صور بيتقسّم صفحات صغيرة: أول أسئلة توصل بسرعة، والطلب الواحد
+   ميطولش. ٤ صفحات في الطلب الواحد حوالي ميجا، يعني ثواني مش دقايق. */
+const PDF_PART_PAGES = 4;
+const FILE_TIMEOUT = 120000;
 
 /* الصيغ اللي الباك-إند بيقبلها للصور */
 const IMAGE_MIMES = ["image/jpeg", "image/png", "image/webp", "image/heic", "image/heif"];
@@ -5373,12 +5465,14 @@ async function startGeneration() {
           ? "الجزء " + arNum(i + 1) + " من " + arNum(units.length) + (unit.pages ? " — " + unit.pages : "")
           : "";
 
-        setGenStatus(label ? label + "… بنبعت" : "بنبعت الملف…");
+        const got = items.length ? " — وصل " + arNum(items.length) + " سؤال" : "";
+        setGenStatus((label ? label + "… بنبعت" : "بنبعت الملف…") + got);
         const base64 = await unitBase64(unit);
 
         if (gen.cancelled) break;
 
-        startWaitTicker(label ? label + " — بنستنى الرد…" : "بنستنى الرد…", setGenStatus);
+        startWaitTicker((label ? label + " — بنستنى الرد…" : "بنستنى الرد…") + got,
+          setGenStatus, "بياخد وقت أطول من العادي…", 25000);
         const data = await requestFilePart("generate", unitPayload(unit, base64), gen, FILE_TIMEOUT);
         stopWaitTicker();
 
@@ -5402,6 +5496,12 @@ async function startGeneration() {
         }
 
         saveGeneratedBank(lecture.id, items, sentFile);
+
+        /* وقفة قصيرة عشان سطر «وصل كذا سؤال» يتشاف قبل الجزء اللي بعده */
+        if (i + 1 < units.length) {
+          setGenStatus(label + " خلص — وصل " + arNum(items.length) + " سؤال. بنكمل…");
+          await wait(450);
+        }
       }
 
       if (!failure && !gen.cancelled) {
@@ -5524,29 +5624,84 @@ function openAsk(lecture) {
      سورة الشرح ٦ | سورة طه ٢٥ | سورة البقرة ١٥٢ | سورة النحل ١٢٨
    ============================================================================ */
 const INTRO_VERSES = [
+  /* كل آية هنا متاخدة من api.alquran.cloud/v1/ayah/<ref>/quran-uthmani
+     بالتشكيل الكامل، واسم السورة ورقم الآية بيتكتبوا تحت الآية. */
   {
-    // سورة الشرح — الآية 6 (api.alquran.cloud/v1/ayah/94:6/quran-uthmani)
+    // سورة الشرح — الآية 6
     text: "إِنَّ مَعَ ٱلْعُسْرِ يُسْرًۭا",
     name: "سورة الشرح",
-    ayah: 6
+    ayah: 6,
+    theme: "صبر"
   },
   {
-    // سورة طه — الآية 25 (api.alquran.cloud/v1/ayah/20:25/quran-uthmani)
+    // سورة البقرة — الآية 153
+    text: "يَٰٓأَيُّهَا ٱلَّذِينَ ءَامَنُوا۟ ٱسْتَعِينُوا۟ بِٱلصَّبْرِ وَٱلصَّلَوٰةِ ۚ إِنَّ ٱللَّهَ مَعَ ٱلصَّٰبِرِينَ",
+    name: "سورة البقرة",
+    ayah: 153,
+    theme: "صبر"
+  },
+  {
+    // سورة آل عمران — الآية 200
+    text: "يَٰٓأَيُّهَا ٱلَّذِينَ ءَامَنُوا۟ ٱصْبِرُوا۟ وَصَابِرُوا۟ وَرَابِطُوا۟ وَٱتَّقُوا۟ ٱللَّهَ لَعَلَّكُمْ تُفْلِحُونَ",
+    name: "سورة آل عمران",
+    ayah: 200,
+    theme: "صبر"
+  },
+  {
+    // سورة طه — الآية 25
     text: "قَالَ رَبِّ ٱشْرَحْ لِى صَدْرِى",
     name: "سورة طه",
-    ayah: 25
+    ayah: 25,
+    theme: "دعاء"
   },
   {
-    // سورة البقرة — الآية 152 (api.alquran.cloud/v1/ayah/2:152/quran-uthmani)
+    // سورة البقرة — الآية 152
     text: "فَٱذْكُرُونِىٓ أَذْكُرْكُمْ وَٱشْكُرُوا۟ لِى وَلَا تَكْفُرُونِ",
     name: "سورة البقرة",
-    ayah: 152
+    ayah: 152,
+    theme: "شكر"
   },
   {
-    // سورة النحل — الآية 128 (api.alquran.cloud/v1/ayah/16:128/quran-uthmani)
+    // سورة إبراهيم — الآية 7
+    text: "وَإِذْ تَأَذَّنَ رَبُّكُمْ لَئِن شَكَرْتُمْ لَأَزِيدَنَّكُمْ ۖ وَلَئِن كَفَرْتُمْ إِنَّ عَذَابِى لَشَدِيدٌۭ",
+    name: "سورة إبراهيم",
+    ayah: 7,
+    theme: "شكر"
+  },
+  {
+    // سورة النحل — الآية 18
+    text: "وَإِن تَعُدُّوا۟ نِعْمَةَ ٱللَّهِ لَا تُحْصُوهَآ ۗ إِنَّ ٱللَّهَ لَغَفُورٌۭ رَّحِيمٌۭ",
+    name: "سورة النحل",
+    ayah: 18,
+    theme: "شكر"
+  },
+  {
+    // سورة الرعد — الآية 28
+    text: "ٱلَّذِينَ ءَامَنُوا۟ وَتَطْمَئِنُّ قُلُوبُهُم بِذِكْرِ ٱللَّهِ ۗ أَلَا بِذِكْرِ ٱللَّهِ تَطْمَئِنُّ ٱلْقُلُوبُ",
+    name: "سورة الرعد",
+    ayah: 28,
+    theme: "ذكر"
+  },
+  {
+    // سورة الأحزاب — الآية 41
+    text: "يَٰٓأَيُّهَا ٱلَّذِينَ ءَامَنُوا۟ ٱذْكُرُوا۟ ٱللَّهَ ذِكْرًۭا كَثِيرًۭا",
+    name: "سورة الأحزاب",
+    ayah: 41,
+    theme: "ذكر"
+  },
+  {
+    // سورة العلق — الآية 5
+    text: "عَلَّمَ ٱلْإِنسَٰنَ مَا لَمْ يَعْلَمْ",
+    name: "سورة العلق",
+    ayah: 5,
+    theme: "علم"
+  },
+  {
+    // سورة النحل — الآية 128
     text: "إِنَّ ٱللَّهَ مَعَ ٱلَّذِينَ ٱتَّقَوا۟ وَّٱلَّذِينَ هُم مُّحْسِنُونَ",
     name: "سورة النحل",
-    ayah: 128
+    ayah: 128,
+    theme: "تقوى"
   },
 ];
 
@@ -5564,15 +5719,32 @@ function introStore() {
   try { return window.sessionStorage; } catch (error) { return null; }
 }
 
+/* بنختار آية عشوائية، بس مش نفس اللي فاتت ولا من نفس الموضوع مرتين ورا بعض،
+   عشان الإحساس إن الآيات بتتغير مش إنها واقفة على حاجة واحدة. */
+const INTRO_THEME_KEY = "fdmQuiz.intro.theme.v1";
+
 function pickIntroVerse() {
   const store = introStore();
   const last = store ? Number(store.getItem(INTRO_LAST_KEY)) : -1;
-  let index = Math.floor(Math.random() * INTRO_VERSES.length);
+  const lastTheme = store ? String(store.getItem(INTRO_THEME_KEY) || "") : "";
 
-  if (INTRO_VERSES.length > 1 && index === last) index = (index + 1) % INTRO_VERSES.length;
-  if (store) { try { store.setItem(INTRO_LAST_KEY, String(index)); } catch (error) {} }
+  let pool = INTRO_VERSES.filter(function (verse, index) {
+    return index !== last && verse.theme !== lastTheme;
+  });
+  if (!pool.length) pool = INTRO_VERSES.filter(function (verse, index) { return index !== last; });
+  if (!pool.length) pool = INTRO_VERSES;
 
-  return INTRO_VERSES[index];
+  const chosen = pool[Math.floor(Math.random() * pool.length)];
+  const index = INTRO_VERSES.indexOf(chosen);
+
+  if (store) {
+    try {
+      store.setItem(INTRO_LAST_KEY, String(index));
+      store.setItem(INTRO_THEME_KEY, chosen.theme || "");
+    } catch (error) {}
+  }
+
+  return chosen;
 }
 
 function hideIntro() {
@@ -5629,6 +5801,9 @@ function init() {
   });
 
   $("btn-edit-profile").addEventListener("click", showProfileEdit);
+
+  $("btn-theme").addEventListener("click", toggleTheme);
+  applyTheme(storedTheme());
 
   $("entry-cancel").addEventListener("click", function () {
     renderLibrary();
