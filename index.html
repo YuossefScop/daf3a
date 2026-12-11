@@ -1739,7 +1739,7 @@ html[data-theme="dark"] body.is-entry #btn-enter{
         <p class="eyebrow" id="entry-eyebrow">أهلاً بيك</p>
         <h1 class="brand" id="entry-title">Daf3a</h1>
         <p class="tagline">Quizzes from your lectures</p>
-        <p class="lead" id="entry-lead">اكتب اسمك وكليةك والسنة، والباقي علينا.</p>
+        <p class="lead" id="entry-lead">اكتب اسمك وكليتك والسنة، والباقي علينا.</p>
       </div>
 
       <form class="entry-form" id="entry-form" novalidate>
@@ -3944,7 +3944,7 @@ function showEntry() {
   state.locked = false;
 
   $("entry-eyebrow").textContent = "أهلاً بيك";
-  $("entry-lead").textContent = "اكتب اسمك وكليةك والسنة، والباقي علينا.";
+  $("entry-lead").textContent = "اكتب اسمك وكليتك والسنة، والباقي علينا.";
   $("btn-enter").textContent = "يلا ندخل";
   $("entry-cancel").hidden = true;
 
@@ -5245,7 +5245,7 @@ function renderGenState() {
   }
 
   if (state.textGate === "pdf") {
-    showGenHint("مفيش أسئلة لسه. الملف صور، فهنبعته زي ما هو.");
+    showGenHint("مفيش أسئلة لسه. الملف صور، فهنقسّمه ونولّد أسئلة جزء جزء.");
     return;
   }
 
