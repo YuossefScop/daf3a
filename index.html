@@ -5539,6 +5539,13 @@ function setGenBusy(busy) {
 }
 
 /** حالة الزرار والسطر اللي تحته، حسب أسئلة المحاضرة والملفات الموجودة. */
+/** جملة واحدة عن الأجزاء اللي مقدرناش نقراها (كتابة بإيد أو سكان مش واضح) */
+function unreadableNote(list) {
+  const pages = (list || []).map(function (part) { return part.pages || ""; }).filter(Boolean);
+  const where = pages.length ? " (" + pages.join("، ") + ")" : "";
+  return "مش عارفين نقرا جزء من الملف" + where + "، غالبًا كتابة بإيد أو سكان مش واضح. باقي الأسئلة جاهزة.";
+}
+
 function renderGenState() {
   if (gen.busy) return;
 
@@ -5552,7 +5559,10 @@ function renderGenState() {
   $("gen-note").hidden = !(hasQuestions && lecture.generated);
 
   if (hasQuestions) {
-    if (gen.done) showGenHint("جهزنا " + lecture.questions.length + " سؤال. اضغط «ابدأ التدريب».");
+    if (gen.done) {
+      const note = gen.unreadable && gen.unreadable.length ? " " + unreadableNote(gen.unreadable) : "";
+      showGenHint("جهزنا " + lecture.questions.length + " سؤال. اضغط «ابدأ التدريب»." + note);
+    }
     else hideGenHint();
     return;
   }
@@ -5755,6 +5765,7 @@ async function startGeneration() {
   gen.cancelled = false;
   gen.interrupted = false;
   gen.done = false;
+  gen.unreadable = [];
   gen.lectureId = lecture.id;
 
   clearGenError();
@@ -5786,6 +5797,7 @@ async function startGeneration() {
 
       /* الأجزاء بتشتغل مع بعض (٣ في نفس الوقت): أول أسئلة بتوصل بسرعة،
          والوقت الكلي بيقل، والسطر بيقول كام جزء خلص من كام. */
+      const unreadable = [];
       const startedAt = Date.now();
       let nextIndex = done;
       let inFlight = 0;
@@ -5814,10 +5826,21 @@ async function startGeneration() {
           inFlight += 1;
 
           let data = null;
+          let attempt = 0;
+
           try {
             const base64 = await unitBase64(unit);
             if (gen.cancelled) return;
-            data = await requestFilePart("generate", unitPayload(unit, base64), gen, FILE_TIMEOUT);
+
+            /* not_lecture بيرجع بالحكم على المحتوى، والملف الواحد بيرجع فيه مرة
+               ويرفض في مرة تانية، فبنجرب الجزء مرتين قبل ما نقول مش مقروء. */
+            while (attempt < 2) {
+              attempt += 1;
+              data = await requestFilePart("generate", unitPayload(unit, base64), gen, FILE_TIMEOUT);
+              if (gen.cancelled) return;
+              if (data && data.ok) break;
+              if (!(data && data.error === "not_lecture")) break;
+            }
           } catch (error) {
             if (!gen.cancelled && failedIndex < 0) {
               failedIndex = i;
@@ -5831,6 +5854,14 @@ async function startGeneration() {
           if (gen.cancelled) return;
 
           if (!data || !data.ok) {
+            /* جزء مش مقروء (كتابة بإيد مثلًا): منوقفش الشغل كله بسببه */
+            if (data && data.error === "not_lecture") {
+              unreadable.push({ pages: unit.pages || "" });
+              done += 1;
+              gen.progress.done = done;
+              continue;
+            }
+
             if (failedIndex < 0) {
               failedIndex = i;
               failedData = data || { error: "offline" };
@@ -5857,9 +5888,13 @@ async function startGeneration() {
         if (items.length) $("lec-count").textContent = items.length + " سؤال";
         failure = withPartsNote(genErrorText(failedData && failedData.error, failedData || {}), gen.progress);
         gen.resume = { fileId: sentFile.id, total: units.length, done: done, items: items.slice() };
+      } else if (!gen.cancelled && unreadable.length && !items.length) {
+        failure = "مش عارفين نقرا الملف ده، غالبًا كتابة بإيد أو سكان مش واضح. جرّب ملف فيه نص أو سكان أوضح.";
       } else if (!gen.cancelled && !items.length) {
         failure = GENERATE_ERRORS.no_questions;
       }
+
+      gen.unreadable = unreadable;
 
       if (!failure && !gen.cancelled) {
         gen.resume = null;
