@@ -4170,6 +4170,12 @@ const SYMBOLS = {
   percent:"%", propto:"∝", equiv:"≡", sim:"∼", prime:"′", ldots:"…", dots:"…", cdots:"…"
 };
 
+const SUP_DIGITS = { "0": "⁰", "1": "¹", "2": "²", "3": "³", "4": "⁴", "5": "⁵", "6": "⁶", "7": "⁷", "8": "⁸", "9": "⁹", "+": "⁺", "-": "⁻" };
+
+function supDigits(text) {
+  return String(text).split("").map(function (ch) { return SUP_DIGITS[ch] || ch; }).join("");
+}
+
 function takeBraced(src, i) {
   // src[i] should be '{'
   let depth = 0, out = "";
@@ -4223,9 +4229,17 @@ function plainMath(input) {
   s = s.replace(/\^\s*\{?\\circ\}?/g, "°");
   s = s.replace(/\^\s*\{?\\degree\}?/g, "°");
 
-  // 6) subscripts and superscripts: _{...} ^ {...} _x ^2
-  s = s.replace(/[_^]\s*\{([^{}]*)\}/g, "$1");
-  s = s.replace(/[_^]\s*([A-Za-z0-9+\-])/g, "$1");
+  // 6) الأسس: الأرقام بتبقى رموز مرفوعة (10³) عشان المعنى ميضيعش،
+  //    والحروف بتتفك عادي (C_n(H2O)_n -> Cn(H2O)n).
+  s = s.replace(/\^\s*\{([^{}]*)\}/g, function (m, body) {
+    const t = String(body).trim();
+    return /^[0-9+\-]+$/.test(t) ? supDigits(t) : body;
+  });
+  s = s.replace(/\^\s*([0-9])/g, function (m, digit) { return SUP_DIGITS[digit]; });
+
+  // 7) subscripts: _{...} و _x بيتفكوا عادي
+  s = s.replace(/_\s*\{([^{}]*)\}/g, "$1");
+  s = s.replace(/_\s*([A-Za-z0-9])/g, "$1");
 
   // 6) named commands
   s = s.replace(/\\([A-Za-z]+)/g, function (m, name) {
