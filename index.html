@@ -1600,6 +1600,12 @@ html[data-theme="dark"] body.is-entry #btn-enter{
 .why-text[hidden]{display:none;}
 .why-err{margin:0;font-size:13px;font-weight:700;color:var(--bad);}
 
+/* مشاركة واستيراد المحاضرة */
+.library-note{margin:8px 2px 0;font-size:13px;line-height:1.65;color:var(--ink-soft);}
+.library-note[hidden]{display:none;}
+.library-note.is-err{color:var(--bad);font-weight:700;}
+.lec-share{margin-top:10px;}
+
 /* أهم النقاط في شكل نوتس: عنوان، مجموعات، ونقط قصيرة */
 .notes{display:flex;flex-direction:column;gap:14px;}
 .notes-title{font-size:16px;font-weight:800;line-height:1.45;color:var(--ink);margin:0;}
@@ -1858,6 +1864,13 @@ html[data-theme="dark"] body.is-entry #btn-enter{
       <span class="section-count" id="library-count"></span>
     </div>
 
+    <button class="btn btn-ghost add-lecture-btn" id="import-lecture" type="button">
+      <svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v12"/><path d="M7 10l5 5 5-5"/><path d="M4 20h16"/></svg>
+      <span>استورد محاضرة</span>
+    </button>
+    <input type="file" id="import-input" accept=".json,application/json" hidden>
+    <p class="library-note" id="import-note" hidden></p>
+
     <button class="btn btn-soft add-lecture-btn" id="add-lecture" type="button">
       <svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>
       <span>ضيف محاضرة</span>
@@ -1967,6 +1980,9 @@ html[data-theme="dark"] body.is-entry #btn-enter{
           <span class="tool-sub">اسأل عن المحاضرة</span>
         </button>
       </div>
+
+      <button class="btn btn-ghost btn-small lec-share" id="lec-share" type="button">شارك المحاضرة</button>
+      <p class="library-note" id="share-note" hidden></p>
 
       <p class="summary-hint" id="summary-hint" hidden></p>
 
@@ -4137,6 +4153,191 @@ function toggleTheme() {
   applyTheme(next);
 }
 
+/* ============================================================================
+   مشاركة المحاضرة: تصدير ملف صغير (أسئلة + إجابات + مواضيع + أهم النقاط)
+   واستيراده على جهاز تاني من غير أي طلب توليد.
+   ============================================================================ */
+const SHARE_APP = "daf3a";
+const SHARE_VERSION = 1;
+
+function shareFileName(title) {
+  const clean = String(title || "lecture")
+    .replace(/[\\/:*?"<>|]+/g, " ")
+    .replace(/\s+/g, " ")
+    .trim()
+    .slice(0, 40);
+  return "daf3a-" + (clean || "lecture") + ".json";
+}
+
+function lectureExport(lecture) {
+  const notes = readStore(summaryStoreKey(lecture.id), null);
+
+  return {
+    app: SHARE_APP,
+    kind: "lecture",
+    version: SHARE_VERSION,
+    exportedAt: new Date().toISOString(),
+    lecture: {
+      title: lecture.title,
+      subtitle: lecture.subtitle || "",
+      questions: lecture.questions.map(function (q) {
+        return {
+          type: q.type,
+          q: q.q,
+          options: q.type === "mcq" ? (q.options || []) : [],
+          answer: q.answer,
+          explain: q.explain || "",
+          topic: q.topic || ""
+        };
+      }),
+      notes: notes && Array.isArray(notes.parts) ? notes.parts : []
+    }
+  };
+}
+
+function showShareNote(message, isError) {
+  const note = $("share-note");
+  note.textContent = message;
+  note.classList.toggle("is-err", !!isError);
+  note.hidden = false;
+}
+
+async function shareLecture() {
+  const lecture = state.lecture;
+  if (!lecture) return;
+
+  if (!lecture.questions.length) {
+    showShareNote("مفيش أسئلة في المحاضرة دي لسه. ولّد الأسئلة الأول.", true);
+    return;
+  }
+
+  const text = JSON.stringify(lectureExport(lecture));
+  const name = shareFileName(lecture.title);
+  showShareNote("");
+
+  try {
+    const file = new File([text], name, { type: "application/json" });
+    if (navigator.canShare && navigator.canShare({ files: [file] })) {
+      try {
+        await navigator.share({ files: [file], title: lecture.title });
+        showShareNote("تم. الملف فيه " + arNum(lecture.questions.length) + " سؤال، وبيتفتح عند صاحبك من غير ما يستهلك أي طلب.");
+        return;
+      } catch (error) {
+        if (error && error.name === "AbortError") return;
+      }
+    }
+  } catch (error) {}
+
+  /* المتصفح مش بيدعم المشاركة: بننزّل الملف */
+  const url = URL.createObjectURL(new Blob([text], { type: "application/json" }));
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = name;
+  document.body.appendChild(link);
+  link.click();
+  link.remove();
+  window.setTimeout(function () { URL.revokeObjectURL(url); }, 4000);
+  showShareNote("نزّلنا الملف «" + name + "». ابعته لصاحبك وهو يفتحه من «استورد محاضرة».");
+}
+
+function showImportNote(message, isError) {
+  const note = $("import-note");
+  note.textContent = message;
+  note.classList.toggle("is-err", !!isError);
+  note.hidden = false;
+}
+
+function clearImportNote() {
+  const note = $("import-note");
+  note.hidden = true;
+  note.textContent = "";
+  note.classList.remove("is-err");
+}
+
+async function importLectureFile(file) {
+  if (!file) return;
+
+  let data = null;
+  try {
+    data = JSON.parse(await file.text());
+  } catch (error) {
+    showImportNote("الملف ده مش ملف Daf3a. جرّب الملف اللي اتبعتلك من التطبيق.", true);
+    return;
+  }
+
+  const lecture = data && data.lecture;
+  const valid = data && data.app === SHARE_APP && data.kind === "lecture" &&
+    lecture && typeof lecture.title === "string" && lecture.title.trim();
+
+  if (!valid) {
+    showImportNote("الملف ده مش ملف Daf3a. جرّب الملف اللي اتبعتلك من التطبيق.", true);
+    return;
+  }
+
+  const questions = normalizeQuestions(lecture.questions);
+  if (!questions.length) {
+    showImportNote("الملف فيه محاضرة بس مفيهوش أسئلة مفهومة.", true);
+    return;
+  }
+
+  const title = String(lecture.title).trim().replace(/\s+/g, " ").slice(0, ADD_MAX_NAME);
+  const same = libraryLectures().filter(function (item) { return item.title.trim() === title; })[0];
+  let finalTitle = title;
+  let replaced = null;
+
+  if (same) {
+    const replace = window.confirm("فيه محاضرة اسمها «" + title + "» على الجهاز. تحب نستبدلها؟\n(لو قلت «إلغاء» هتتضاف جنبها باسم تاني.)");
+    if (replace) replaced = same;
+    else finalTitle = (title + " (2)").slice(0, ADD_MAX_NAME);
+  }
+
+  try {
+    if (replaced) {
+      if (isCustomLecture(replaced.id)) {
+        await dbDeleteLecture(replaced.id).catch(function () {});
+        customLectures = customLectures.filter(function (item) { return item.id !== replaced.id; });
+      } else {
+        const hidden = hiddenLectures();
+        if (hidden.indexOf(replaced.id) === -1) {
+          hidden.push(replaced.id);
+          writeStore(STORE_KEYS.hidden, hidden);
+        }
+      }
+      clearLectureStores(replaced.id);
+    }
+
+    const record = {
+      id: newLectureId(),
+      title: finalTitle,
+      subtitle: String(lecture.subtitle || "").trim().slice(0, ADD_MAX_NAME),
+      createdAt: Date.now()
+    };
+
+    await dbAddLecture(record);
+    customLectures.unshift(record);
+
+    saveGeneratedBank(record.id, questions, null);
+
+    if (Array.isArray(lecture.notes) && lecture.notes.length) {
+      writeStore(summaryStoreKey(record.id), {
+        fileId: "",
+        parts: lecture.notes.map(function (part) { return String(part || ""); }).filter(Boolean),
+        at: Date.now()
+      });
+    }
+
+    await loadCustomLectures();
+    renderLibrary();
+    openLecture(record.id);
+
+    const notesCount = Array.isArray(lecture.notes) ? lecture.notes.length : 0;
+    showImportNote("المحاضرة اتضافت: " + arNum(questions.length) + " سؤال" +
+      (notesCount ? " و" + arNum(notesCount) + " جزء أهم نقاط" : "") + "، ومن غير أي طلب توليد.");
+  } catch (error) {
+    showImportNote("مش قادرين نحفظ المحاضرة على الجهاز ده. جرّب تاني.", true);
+  }
+}
+
 /** تعديل بياناتك من المكتبة، من غير ما تخرج من التطبيق. */
 function showProfileEdit() {
   const user = currentUser();
@@ -5068,6 +5269,18 @@ function renderSummaryState() {
   $("tool-pair").classList.toggle("is-single", !file);
 
   if (!file) {
+    /* محاضرة مستوردة: مفيش ملف، بس أهم النقاط اللي جت معاها لازم تفضل ظاهرة */
+    const imported = loadSummary(lecture.id, "");
+    if (imported && imported.parts.length) {
+      hideSummaryHint();
+      button.hidden = true;
+      $("tool-pair").classList.toggle("is-single", true);
+      summary.parts = imported.parts.slice();
+      summary.total = summary.parts.length;
+      renderSummaryParts();
+      return;
+    }
+
     showSummaryHint("مفيش ملف، فمفيش حاجة ألخصها.");
     summary.parts = [];
     renderSummaryParts();
@@ -6218,6 +6431,16 @@ function init() {
 
   $("btn-theme").addEventListener("click", toggleTheme);
   $("why-btn").addEventListener("click", askWhy);
+  $("lec-share").addEventListener("click", shareLecture);
+  $("import-lecture").addEventListener("click", function () {
+    clearImportNote();
+    $("import-input").click();
+  });
+  $("import-input").addEventListener("change", function (event) {
+    const file = (event.target.files || [])[0];
+    event.target.value = "";
+    importLectureFile(file);
+  });
   applyTheme(storedTheme());
 
   $("entry-cancel").addEventListener("click", function () {
